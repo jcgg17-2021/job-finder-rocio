@@ -19,13 +19,27 @@ const GRUPOS = [
     palabras: ["coordinadora de capacitación", "asistente de recursos humanos", "diseño instruccional", "training coordinator", "instructional designer", "HR assistant bilingual"] },
 ];
 
-const ZONAS = ["Iztapalapa", "Nezahualcóyotl", "Los Reyes La Paz", "Texcoco", "Chimalhuacán", "Ciudad de México"];
 const MAXIMO = 4;
+
+function enlaces(t, dias, modo) {
+  const q = encodeURIComponent(t);
+  const tpr = dias <= 1 ? "r86400" : dias <= 3 ? "r259200" : "r604800";
+  const lugar = modo === "cdmx" ? "Ciudad de México" : "México";
+  const remoto = modo === "remoto";
+  const slug = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return [
+    ["LinkedIn", "https://www.linkedin.com/jobs/search/?keywords=" + q + "&location=" + encodeURIComponent(lugar) + "&f_TPR=" + tpr + "&sortBy=DD" + (remoto ? "&f_WT=2" : "")],
+    ["Indeed", "https://mx.indeed.com/jobs?q=" + q + (remoto ? "%20remoto" : "") + "&l=" + encodeURIComponent(modo === "cdmx" ? "Ciudad de México" : "") + "&fromage=" + (dias <= 1 ? 1 : dias <= 3 ? 3 : 7) + "&sort=date"],
+    ["Google Empleos", "https://www.google.com/search?udm=8&q=" + q + (remoto ? "%20remoto" : modo === "cdmx" ? "%20Ciudad%20de%20M%C3%A9xico" : "")],
+    ["OCC", "https://www.occ.com.mx/empleos/de-" + slug + "/" + (remoto ? "tipo-home-office-remoto/" : "") + "?tm=d"],
+    ["Computrabajo", "https://mx.computrabajo.com/trabajo-de-" + slug + "?pubdate=" + (dias <= 1 ? 1 : dias <= 3 ? 3 : 7)],
+  ];
+}
 
 export default function Vacantes() {
   const [dias, setDias] = useState(7);
-  const [modo, setModo] = useState("remoto");
-  const [zona, setZona] = useState("Iztapalapa");
+  const [modo, setModo] = useState("");
+  const [buscado, setBuscado] = useState({});
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState("");
   const [datos, setDatos] = useState(null);
@@ -46,10 +60,11 @@ export default function Vacantes() {
     setCargando(true);
     setFalla("");
     try {
-      const p = new URLSearchParams({ days: String(dias), mode: modo, zone: zona, terms: terminos.join("|") });
+      const p = new URLSearchParams({ days: String(dias), mode: modo, terms: terminos.join("|") });
       const r = await fetch("/api/vacantes?" + p.toString());
       const j = await r.json();
       setDatos(j);
+      setBuscado({ terminos, dias, modo });
     } catch (e) {
       setFalla("No se pudo consultar. Intenta de nuevo.");
     }
@@ -106,13 +121,9 @@ export default function Vacantes() {
             ))}
           </div>
           <div style={fila}><span style={etiqueta}>Modalidad</span>
-            <button style={boton(modo === "remoto")} onClick={() => setModo("remoto")}>Remoto / home office</button>
-            <button style={boton(modo === "zona")} onClick={() => setModo("zona")}>Presencial zona oriente</button>
-            {modo === "zona" && (
-              <select value={zona} onChange={(e) => setZona(e.target.value)} style={{ ...boton(false), padding: "8px 12px" }}>
-                {ZONAS.map((z) => <option key={z}>{z}</option>)}
-              </select>
-            )}
+            <button style={boton(modo === "remoto")} onClick={() => setModo(modo === "remoto" ? "" : "remoto")}>Remoto / home office</button>
+            <button style={boton(modo === "cdmx")} onClick={() => setModo(modo === "cdmx" ? "" : "cdmx")}>Presencial en CDMX</button>
+            <span style={{ fontSize: 12, color: "#645B7A" }}>{modo ? "Toca de nuevo para quitarlo" : "Sin elegir: busca solo la palabra"}</span>
           </div>
         </section>
 
@@ -125,6 +136,20 @@ export default function Vacantes() {
               <input value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Filtrar dentro de los resultados"
                 style={{ ...caja, background: "#fff", fontSize: 13, flex: "1 1 220px" }} />
             )}
+          </div>
+
+          <div style={{ background: "#fff", padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+            <p style={{ margin: 0, fontSize: 12, color: "#645B7A", lineHeight: 1.6 }}>
+              <strong>Dónde busca:</strong> en Google Empleos, que junta avisos de LinkedIn, Indeed, Glassdoor, Computrabajo, OCC y páginas de empresas. Cada vacante dice de qué sitio viene. Como la fuente es una sola, puede que falten algunas: abre los mismos criterios directo en cada página con estos enlaces.
+            </p>
+            {(buscado.terminos || []).map((t) => (
+              <div key={t} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 600, minWidth: 0 }}>{t}</span>
+                {enlaces(t, buscado.dias, buscado.modo).map(([n, u]) => (
+                  <a key={n} href={u} target="_blank" rel="noopener noreferrer" style={{ ...boton(false), textDecoration: "none", padding: "5px 10px", fontSize: 12 }}>{n}</a>
+                ))}
+              </div>
+            ))}
           </div>
           {falla && <p style={{ margin: 0, color: "#9F1239" }}>{falla}</p>}
           {datos && datos.errores && datos.errores.length > 0 && (
