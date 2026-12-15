@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 const GRUPOS = [
   { nombre: "Inmigración",
@@ -28,6 +28,7 @@ const GRUPOS = [
 ];
 
 const ZONAS = ["Iztapalapa", "Nezahualcóyotl", "Los Reyes La Paz", "Texcoco", "Chimalhuacán", "Ciudad de México"];
+const MAXIMO = 4;
 
 export default function Vacantes() {
   const [dias, setDias] = useState(3);
@@ -35,39 +36,40 @@ export default function Vacantes() {
   const [zona, setZona] = useState("Iztapalapa");
   const [idioma, setIdioma] = useState("both");
   const [grupos, setGrupos] = useState([0]);
+  const [sel, setSel] = useState(["paralegal de inmigración", "immigration paralegal"]);
   const [texto, setTexto] = useState("");
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [falla, setFalla] = useState("");
-  const solicitud = useRef(0);
 
   function alternarGrupo(i) {
     setGrupos((g) => (g.includes(i) ? g.filter((x) => x !== i) : [...g, i]));
   }
+  function alternarTermino(t) {
+    setSel((s) => (s.includes(t) ? s.filter((x) => x !== t) : s.length >= MAXIMO ? s : [...s, t]));
+  }
 
-  const terminos = [];
+  const disponibles = [];
   grupos.forEach((i) => {
-    if (idioma !== "en") terminos.push(...GRUPOS[i].es);
-    if (idioma !== "es") terminos.push(...GRUPOS[i].en);
+    if (idioma !== "en") GRUPOS[i].es.forEach((t) => { if (!disponibles.includes(t)) disponibles.push(t); });
+    if (idioma !== "es") GRUPOS[i].en.forEach((t) => { if (!disponibles.includes(t)) disponibles.push(t); });
   });
+  const terminos = sel.filter((t) => disponibles.includes(t));
 
-  useEffect(() => {
-    if (!terminos.length) { setDatos(null); return; }
-    const numero = ++solicitud.current;
+  async function buscar() {
+    if (!terminos.length) return;
     setCargando(true);
     setFalla("");
-    const espera = setTimeout(async () => {
-      try {
-        const p = new URLSearchParams({ days: String(dias), mode: modo, zone: zona, terms: terminos.join("|") });
-        const r = await fetch("/api/vacantes?" + p.toString());
-        const j = await r.json();
-        if (numero === solicitud.current) { setDatos(j); setCargando(false); }
-      } catch (e) {
-        if (numero === solicitud.current) { setFalla("No se pudo consultar. Intenta de nuevo."); setCargando(false); }
-      }
-    }, 400);
-    return () => clearTimeout(espera);
-  }, [dias, modo, zona, idioma, grupos.join(",")]);
+    try {
+      const p = new URLSearchParams({ days: String(dias), mode: modo, zone: zona, terms: terminos.join("|") });
+      const r = await fetch("/api/vacantes?" + p.toString());
+      const j = await r.json();
+      setDatos(j);
+    } catch (e) {
+      setFalla("No se pudo consultar. Intenta de nuevo.");
+    }
+    setCargando(false);
+  }
 
   const f = texto.trim().toLowerCase();
   const lista = (datos ? datos.vacantes : []).filter((v) =>
@@ -87,7 +89,7 @@ export default function Vacantes() {
       <div style={{ maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
         <header>
           <h1 style={{ margin: 0, fontSize: 27, fontWeight: 700 }}>Vacantes de Rocío</h1>
-          <p style={{ margin: "6px 0 0", color: "#645B7A", maxWidth: 620 }}>Elige filtros y aparecen las vacantes reales, con empresa, fecha y descripción.</p>
+          <p style={{ margin: "6px 0 0", color: "#645B7A", maxWidth: 620 }}>Elige filtros y hasta {MAXIMO} palabras, y toca Buscar. Salen vacantes reales con empresa, fecha y descripción.</p>
         </header>
 
         <section style={{ background: "#fff", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -115,22 +117,36 @@ export default function Vacantes() {
               <button key={g.nombre} style={boton(grupos.includes(i))} onClick={() => alternarGrupo(i)}>{g.nombre}</button>
             ))}
           </div>
-          <div style={fila}><span style={etiqueta}>Palabra</span>
-            <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Filtrar dentro de los resultados"
-              style={{ fontFamily: "inherit", fontSize: 13, border: 0, borderRadius: 0, padding: "8px 14px", background: "#F5F2FA", color: "#1F1535", flex: "1 1 220px", minWidth: 0 }} />
+          <div style={fila}><span style={etiqueta}>Palabras</span>
+            {disponibles.length === 0 && <span style={{ fontSize: 13, color: "#645B7A" }}>Elige un puesto para ver sus palabras.</span>}
+            {disponibles.map((t) => (
+              <button key={t} style={boton(terminos.includes(t))} onClick={() => alternarTermino(t)}>{t}</button>
+            ))}
+          </div>
+          <div style={fila}>
+            <button style={{ ...boton(true), padding: "10px 22px", opacity: terminos.length && !cargando ? 1 : 0.5 }} disabled={!terminos.length || cargando} onClick={buscar}>
+              {cargando ? "Buscando..." : "Buscar"}
+            </button>
+            <span style={{ fontSize: 12, color: "#645B7A" }}>{terminos.length} de {MAXIMO} palabras elegidas</span>
           </div>
         </section>
 
         <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={{ margin: 0, fontWeight: 600 }}>
-            {!terminos.length ? "Elige al menos un puesto." : cargando ? "Buscando vacantes..." : `${lista.length} ${lista.length === 1 ? "vacante" : "vacantes"}`}
-          </p>
+          <div style={fila}>
+            <p style={{ margin: 0, fontWeight: 600 }}>
+              {cargando ? "Buscando vacantes..." : datos ? `${lista.length} ${lista.length === 1 ? "vacante" : "vacantes"}` : "Elige palabras y toca Buscar."}
+            </p>
+            {datos && (
+              <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Filtrar dentro de los resultados"
+                style={{ fontFamily: "inherit", fontSize: 13, border: 0, borderRadius: 0, padding: "8px 14px", background: "#fff", color: "#1F1535", flex: "1 1 220px", minWidth: 0 }} />
+            )}
+          </div>
           {falla && <p style={{ margin: 0, color: "#9F1239" }}>{falla}</p>}
           {datos && datos.errores && datos.errores.length > 0 && (
-            <p style={{ margin: 0, fontSize: 12, color: "#645B7A" }}>Avisos de las fuentes: {datos.errores.join(" · ")}</p>
+            <p style={{ margin: 0, fontSize: 12, color: "#645B7A" }}>Avisos de las fuentes: {datos.errores.join(" · ")}. HTTP 429 significa que Adzuna ya no deja más llamadas por ahora.</p>
           )}
-          {!cargando && datos && lista.length === 0 && terminos.length > 0 && (
-            <p style={{ margin: 0, color: "#645B7A" }}>No salió ninguna con estos filtros. Prueba 7 días, quitar el idioma o elegir más puestos.</p>
+          {!cargando && datos && lista.length === 0 && (
+            <p style={{ margin: 0, color: "#645B7A" }}>No salió ninguna con estos filtros. Prueba 7 días, otras palabras o quitar el filtro de texto.</p>
           )}
           {lista.map((v) => (
             <article key={v.id} style={{ background: "#fff", padding: 18, display: "flex", flexDirection: "column", gap: 8 }}>
